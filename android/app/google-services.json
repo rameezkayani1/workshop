@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "674025633311",
+    "project_id": "tew-workshop",
+    "storage_bucket": "tew-workshop.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:674025633311:android:214afea1e2c3d3aae9872a",
+        "android_client_info": {
+          "package_name": "com.example.my_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCWWe1j_8YWCRhNmeAttcSliQ7ZJBHsCRE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:674025633311:android:e1439e70192d987fe9872a",
+        "android_client_info": {
+          "package_name": "com.example.tew"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCWWe1j_8YWCRhNmeAttcSliQ7ZJBHsCRE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
