@@ -4,6 +4,7 @@
 // // Fixes:
 // //   1. Product dropdown remembers last used product (pre-selected)
 // //   2. Size section shows all 3 rows always (Diameter, Thickness, Length)
+// //   3. Quantity is now a double (supports decimal quantities)
 // // ============================================================
 
 // import 'package:flutter/material.dart';
@@ -58,7 +59,7 @@
 //   static Future<void> savePurchase({
 //     required String productName,
 //     required String supplierName,
-//     required int quantity,
+//     required double quantity, // CHANGED: int -> double
 //     required double pricePerUnit,
 //     required String paymentMethod,
 //     required String notes,
@@ -89,9 +90,10 @@
 //       final stockSnap = await txn.get(stockRef);
 //       final summarySnap = await txn.get(summaryRef);
 
+//       // CHANGED: read quantity as double
 //       final existingQty = stockSnap.exists
-//           ? ((stockSnap.data()!['quantity'] as num?)?.toInt() ?? 0)
-//           : 0;
+//           ? ((stockSnap.data()!['quantity'] as num?)?.toDouble() ?? 0.0)
+//           : 0.0;
 //       final existingExpense = summarySnap.exists
 //           ? ((summarySnap.data()!['totalExpense'] as num?)?.toDouble() ?? 0.0)
 //           : 0.0;
@@ -111,7 +113,7 @@
 //       txn.set(purchaseRef, {
 //         'productName': productName,
 //         'supplierName': supplierName,
-//         'quantity': quantity,
+//         'quantity': quantity, // double
 //         'pricePerUnit': pricePerUnit,
 //         'totalAmount': total,
 //         'paymentMethod': paymentMethod,
@@ -127,19 +129,33 @@
 //         'createdAt': now,
 //       });
 
-//       // 2. Stock
+//       // 2. Stock — always write latest size specs alongside qty/price
 //       if (stockSnap.exists) {
 //         txn.update(stockRef, {
-//           'quantity': existingQty + quantity,
+//           'quantity': existingQty + quantity, // double + double
 //           'lastPurchasePrice': pricePerUnit,
 //           'updatedAt': now,
+//           // Overwrite sizes with the latest purchase values
+//           'diameterValue': diameterValue,
+//           'diameterUnit': diameterUnit,
+//           'thicknessValue': thicknessValue,
+//           'thicknessUnit': thicknessUnit,
+//           'lengthValue': lengthValue,
+//           'lengthUnit': lengthUnit,
 //         });
 //       } else {
 //         txn.set(stockRef, {
 //           'productName': productName,
-//           'quantity': quantity,
+//           'quantity': quantity, // double
 //           'lastPurchasePrice': pricePerUnit,
 //           'salePrice': 0.0,
+//           // Size specs
+//           'diameterValue': diameterValue,
+//           'diameterUnit': diameterUnit,
+//           'thicknessValue': thicknessValue,
+//           'thicknessUnit': thicknessUnit,
+//           'lengthValue': lengthValue,
+//           'lengthUnit': lengthUnit,
 //           'createdAt': now,
 //           'updatedAt': now,
 //         });
@@ -255,7 +271,7 @@
 //       await PurchaseService.savePurchase(
 //         productName: _selectedProduct!,
 //         supplierName: _supplierCtrl.text.trim(),
-//         quantity: int.parse(_qtyCtrl.text.trim()),
+//         quantity: double.parse(_qtyCtrl.text.trim()), // CHANGED: int -> double
 //         pricePerUnit: double.parse(_priceCtrl.text.trim()),
 //         paymentMethod: _paymentMethod,
 //         notes: _notesCtrl.text.trim(),
@@ -443,11 +459,16 @@
 //                                   controller: _qtyCtrl,
 //                                   icon: Icons.format_list_numbered,
 //                                   hint: '0',
-//                                   keyboard: TextInputType.number,
+//                                   // CHANGED: allow decimal quantity
+//                                   keyboard:
+//                                       const TextInputType.numberWithOptions(
+//                                         decimal: true,
+//                                       ),
 //                                   validator: (v) {
 //                                     if (v == null || v.isEmpty)
 //                                       return 'Required';
-//                                     if (int.tryParse(v) == null)
+//                                     // CHANGED: validate as double instead of int
+//                                     if (double.tryParse(v) == null)
 //                                       return 'Invalid number';
 //                                     return null;
 //                                   },
@@ -1379,12 +1400,18 @@
 //     );
 //   }
 // }
+
 // ============================================================
 // screens/purchase_screen.dart
-// Professional Purchase Entry Screen
-// Fixes:
+// Professional Purchase Entry Screen (Full Version)
+//
+// Features:
 //   1. Product dropdown remembers last used product (pre-selected)
 //   2. Size section shows all 3 rows always (Diameter, Thickness, Length)
+//   3. Quantity supports decimal values
+//   4. SEPARATE product collection: products (not shared with simple purchase)
+//   5. Responsive layout with step indicator
+//   6. Complete validation and error handling
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -1394,12 +1421,15 @@ import 'package:intl/intl.dart';
 
 import '../main.dart'; // AppTheme
 
-// ── Firebase service ─────────────────────────────────────────
+// ════════════════════════════════════════════════════════════
+// FIREBASE SERVICE - Full Purchase
+// ════════════════════════════════════════════════════════════
+
 class PurchaseService {
   static final _db = FirebaseFirestore.instance;
   static String get _uid => FirebaseAuth.instance.currentUser!.uid;
 
-  /// Fetch product list from Firestore
+  /// Fetch product list from Firestore - uses 'products' collection (full purchase)
   static Stream<List<String>> productsStream() {
     return _db
         .collection('workshops')
@@ -1435,16 +1465,15 @@ class PurchaseService {
     });
   }
 
-  /// Save purchase + update stock + update daily summary (Firestore transaction)
+  /// Save purchase with transaction
   static Future<void> savePurchase({
     required String productName,
     required String supplierName,
-    required int quantity,
+    required double quantity,
     required double pricePerUnit,
     required String paymentMethod,
     required String notes,
     required DateTime date,
-    // All three size fields saved independently
     String? diameterUnit,
     double? diameterValue,
     String? thicknessUnit,
@@ -1471,8 +1500,8 @@ class PurchaseService {
       final summarySnap = await txn.get(summaryRef);
 
       final existingQty = stockSnap.exists
-          ? ((stockSnap.data()!['quantity'] as num?)?.toInt() ?? 0)
-          : 0;
+          ? ((stockSnap.data()!['quantity'] as num?)?.toDouble() ?? 0.0)
+          : 0.0;
       final existingExpense = summarySnap.exists
           ? ((summarySnap.data()!['totalExpense'] as num?)?.toDouble() ?? 0.0)
           : 0.0;
@@ -1488,7 +1517,7 @@ class PurchaseService {
 
       // ── WRITE PHASE ───────────────────────────────────────
 
-      // 1. Purchase record (all 3 size fields stored)
+      // 1. Purchase record with size fields
       txn.set(purchaseRef, {
         'productName': productName,
         'supplierName': supplierName,
@@ -1508,13 +1537,12 @@ class PurchaseService {
         'createdAt': now,
       });
 
-      // 2. Stock — always write latest size specs alongside qty/price
+      // 2. Stock with size specs
       if (stockSnap.exists) {
         txn.update(stockRef, {
           'quantity': existingQty + quantity,
           'lastPurchasePrice': pricePerUnit,
           'updatedAt': now,
-          // Overwrite sizes with the latest purchase values
           'diameterValue': diameterValue,
           'diameterUnit': diameterUnit,
           'thicknessValue': thicknessValue,
@@ -1528,7 +1556,6 @@ class PurchaseService {
           'quantity': quantity,
           'lastPurchasePrice': pricePerUnit,
           'salePrice': 0.0,
-          // Size specs
           'diameterValue': diameterValue,
           'diameterUnit': diameterUnit,
           'thicknessValue': thicknessValue,
@@ -1552,7 +1579,10 @@ class PurchaseService {
   }
 }
 
-// ── Purchase Screen ──────────────────────────────────────────
+// ════════════════════════════════════════════════════════════
+// MAIN SCREEN WIDGET
+// ════════════════════════════════════════════════════════════
+
 class PurchaseScreen extends StatefulWidget {
   const PurchaseScreen({Key? key}) : super(key: key);
 
@@ -1561,49 +1591,44 @@ class PurchaseScreen extends StatefulWidget {
 }
 
 class _PurchaseScreenState extends State<PurchaseScreen> {
+  // ── Controllers ──────────────────────────────────────────
   final _formKey = GlobalKey<FormState>();
   final _supplierCtrl = TextEditingController();
   final _qtyCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   final _customProdCtrl = TextEditingController();
+  final _diamCtrl = TextEditingController();
+  final _thickCtrl = TextEditingController();
+  final _lenCtrl = TextEditingController();
 
-  // ── Three independent size controllers ──
-  final _diamCtrl = TextEditingController(); // Diameter value
-  final _thickCtrl = TextEditingController(); // Thickness value
-  final _lenCtrl = TextEditingController(); // Length value
-
-  String? _diamUnit = 'mm'; // default unit
-  String? _thickUnit = 'suter'; // default unit
-  String? _lenUnit = 'inch'; // default unit
-
+  // ── State Variables ──────────────────────────────────────
   DateTime _date = DateTime.now();
-  String? _selectedProduct; // currently selected product
+  String? _selectedProduct;
   String _paymentMethod = 'Cash';
   bool _showCustomField = false;
   bool _saving = false;
 
-  // Local buffer: products added this session (avoids stream lag gap)
+  // Unit selections
+  String? _diamUnit = 'mm';
+  String? _thickUnit = 'suter';
+  String? _lenUnit = 'inch';
+
+  // Local buffer for new products
   final List<String> _localProducts = [];
 
+  // ── Computed Properties ──────────────────────────────────
   double get _total {
     final q = double.tryParse(_qtyCtrl.text) ?? 0;
     final p = double.tryParse(_priceCtrl.text) ?? 0;
     return q * p;
   }
 
+  // ── Lifecycle ────────────────────────────────────────────
   @override
   void initState() {
     super.initState();
     _prefillLastProduct();
-  }
-
-  /// FIX 1: Pre-select the last used product so user doesn't start from blank
-  Future<void> _prefillLastProduct() async {
-    final last = await PurchaseService.getLastUsedProduct();
-    if (last != null && mounted) {
-      setState(() => _selectedProduct = last);
-    }
   }
 
   @override
@@ -1617,6 +1642,14 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
     _thickCtrl.dispose();
     _lenCtrl.dispose();
     super.dispose();
+  }
+
+  // ── Helper Methods ──────────────────────────────────────
+  Future<void> _prefillLastProduct() async {
+    final last = await PurchaseService.getLastUsedProduct();
+    if (last != null && mounted) {
+      setState(() => _selectedProduct = last);
+    }
   }
 
   Future<void> _pickDate() async {
@@ -1639,18 +1672,23 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      _showError('Please fix all validation errors.');
+      return;
+    }
+
     if (_selectedProduct == null) {
       _showError('Please select a product.');
       return;
     }
 
     setState(() => _saving = true);
+
     try {
       await PurchaseService.savePurchase(
         productName: _selectedProduct!,
         supplierName: _supplierCtrl.text.trim(),
-        quantity: int.parse(_qtyCtrl.text.trim()),
+        quantity: double.parse(_qtyCtrl.text.trim()),
         pricePerUnit: double.parse(_priceCtrl.text.trim()),
         paymentMethod: _paymentMethod,
         notes: _notesCtrl.text.trim(),
@@ -1662,11 +1700,12 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
         lengthUnit: _lenUnit,
         lengthValue: double.tryParse(_lenCtrl.text),
       );
+
       if (!mounted) return;
       _showSuccess();
       Navigator.pop(context);
     } catch (e) {
-      _showError('Failed to save: $e');
+      _showError('Failed to save purchase: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1690,7 +1729,7 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
           children: [
             Icon(Icons.check_circle_outline, color: Colors.white),
             SizedBox(width: 10),
-            Text('Purchase saved!'),
+            Text('Purchase saved successfully!'),
           ],
         ),
         backgroundColor: AppTheme.success,
@@ -1700,18 +1739,12 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
     );
   }
 
+  // ── Build Methods ────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppBar(
-        backgroundColor: AppTheme.primary,
-        title: const Text('Add Purchase'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
+      appBar: _buildAppBar(),
       body: SafeArea(
         child: Column(
           children: [
@@ -1726,217 +1759,13 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    // ── Section 1: Product Details ────────────────
-                    _SectionCard(
-                      icon: Icons.inventory_2_outlined,
-                      title: 'Product Details',
-                      iconColor: AppTheme.purple,
-                      child: Column(
-                        children: [
-                          // Supplier name
-                          _ProField(
-                            label: 'Supplier Name',
-                            controller: _supplierCtrl,
-                            icon: Icons.business_outlined,
-                            hint: 'e.g. Ahmed Steel Works',
-                            validator: (v) =>
-                                (v == null || v.isEmpty) ? 'Required' : null,
-                          ),
-                          const SizedBox(height: 16),
-
-                          // Product dropdown — live from Firestore + local buffer
-                          StreamBuilder<List<String>>(
-                            stream: PurchaseService.productsStream(),
-                            builder: (ctx, snap) {
-                              final streamProducts = snap.data ?? [];
-                              // Merge stream + local buffer, deduplicated and sorted
-                              final merged = [
-                                ...streamProducts,
-                                ..._localProducts.where(
-                                  (p) => !streamProducts.contains(p),
-                                ),
-                              ]..sort();
-
-                              // Safety guard — never pass a value not in items list
-                              final safeSelected =
-                                  (_selectedProduct != null &&
-                                      merged.contains(_selectedProduct))
-                                  ? _selectedProduct
-                                  : null;
-
-                              return _ProductDropdown(
-                                products: merged,
-                                selected: safeSelected,
-                                showCustomField: _showCustomField,
-                                customCtrl: _customProdCtrl,
-                                onSelected: (v) {
-                                  if (v == '__custom__') {
-                                    setState(() {
-                                      _showCustomField = true;
-                                      _selectedProduct = null;
-                                    });
-                                  } else {
-                                    setState(() {
-                                      _showCustomField = false;
-                                      _selectedProduct = v;
-                                    });
-                                  }
-                                },
-                                onAddCustom: () async {
-                                  final name = _customProdCtrl.text.trim();
-                                  if (name.isEmpty) return;
-                                  setState(() {
-                                    if (!_localProducts.contains(name))
-                                      _localProducts.add(name);
-                                    _selectedProduct = name;
-                                    _showCustomField = false;
-                                    _customProdCtrl.clear();
-                                  });
-                                  await PurchaseService.addProduct(name);
-                                },
-                                onCancelCustom: () => setState(() {
-                                  _showCustomField = false;
-                                  _customProdCtrl.clear();
-                                }),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 16),
-
-                          // FIX 2: All 3 size rows always visible
-                          _SizeSection(
-                            diamCtrl: _diamCtrl,
-                            thickCtrl: _thickCtrl,
-                            lenCtrl: _lenCtrl,
-                            diamUnit: _diamUnit,
-                            thickUnit: _thickUnit,
-                            lenUnit: _lenUnit,
-                            onDiamUnitChanged: (v) =>
-                                setState(() => _diamUnit = v),
-                            onThickUnitChanged: (v) =>
-                                setState(() => _thickUnit = v),
-                            onLenUnitChanged: (v) =>
-                                setState(() => _lenUnit = v),
-                          ),
-                        ],
-                      ),
-                    ),
+                    _buildProductSection(),
                     const SizedBox(height: 16),
-
-                    // ── Section 2: Pricing & Quantity ─────────────
-                    _SectionCard(
-                      icon: Icons.attach_money_rounded,
-                      title: 'Pricing & Quantity',
-                      iconColor: AppTheme.success,
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _ProField(
-                                  label: 'Quantity',
-                                  controller: _qtyCtrl,
-                                  icon: Icons.format_list_numbered,
-                                  hint: '0',
-                                  keyboard: TextInputType.number,
-                                  validator: (v) {
-                                    if (v == null || v.isEmpty)
-                                      return 'Required';
-                                    if (int.tryParse(v) == null)
-                                      return 'Invalid number';
-                                    return null;
-                                  },
-                                  onChanged: (_) => setState(() {}),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: _ProField(
-                                  label: 'Price per Unit (₨)',
-                                  controller: _priceCtrl,
-                                  icon: Icons.paid_outlined,
-                                  hint: '0.00',
-                                  keyboard:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  validator: (v) {
-                                    if (v == null || v.isEmpty)
-                                      return 'Required';
-                                    if (double.tryParse(v) == null)
-                                      return 'Invalid number';
-                                    return null;
-                                  },
-                                  onChanged: (_) => setState(() {}),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          _TotalBox(total: _total),
-                          const SizedBox(height: 16),
-                          _DatePicker(date: _date, onTap: _pickDate),
-                        ],
-                      ),
-                    ),
+                    _buildPricingSection(),
                     const SizedBox(height: 16),
-
-                    // ── Section 3: Payment & Notes ────────────────
-                    _SectionCard(
-                      icon: Icons.payment_outlined,
-                      title: 'Payment & Notes',
-                      iconColor: AppTheme.warning,
-                      child: Column(
-                        children: [
-                          _PaymentMethodSelector(
-                            selected: _paymentMethod,
-                            onChanged: (v) =>
-                                setState(() => _paymentMethod = v),
-                          ),
-                          const SizedBox(height: 16),
-                          _ProField(
-                            label: 'Notes (Optional)',
-                            controller: _notesCtrl,
-                            icon: Icons.notes_outlined,
-                            hint: 'Additional information...',
-                            maxLines: 3,
-                          ),
-                        ],
-                      ),
-                    ),
+                    _buildPaymentSection(),
                     const SizedBox(height: 24),
-
-                    // Save button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        onPressed: _saving ? null : _save,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.accent,
-                          disabledBackgroundColor: AppTheme.accent.withOpacity(
-                            0.4,
-                          ),
-                        ),
-                        child: _saving
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2.5,
-                                ),
-                              )
-                            : const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.save_alt_rounded, size: 20),
-                                  SizedBox(width: 8),
-                                  Text('Save Purchase'),
-                                ],
-                              ),
-                      ),
-                    ),
+                    _buildSaveButton(),
                     const SizedBox(height: 20),
                   ],
                 ),
@@ -1947,13 +1776,225 @@ class _PurchaseScreenState extends State<PurchaseScreen> {
       ),
     );
   }
+
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: AppTheme.primary,
+      title: const Text('Add Purchase'),
+      leading: IconButton(
+        icon: const Icon(Icons.arrow_back_ios_rounded, size: 20),
+        onPressed: () => Navigator.pop(context),
+      ),
+      elevation: 0,
+    );
+  }
+
+  // ── Section Builders ─────────────────────────────────────
+
+  Widget _buildProductSection() {
+    return _SectionCard(
+      icon: Icons.inventory_2_outlined,
+      title: 'Product Details',
+      iconColor: AppTheme.purple,
+      child: Column(
+        children: [
+          _ProField(
+            label: 'Supplier Name',
+            controller: _supplierCtrl,
+            icon: Icons.business_outlined,
+            hint: 'e.g. Ahmed Steel Works',
+            validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+          ),
+          const SizedBox(height: 16),
+          _buildProductDropdown(),
+          const SizedBox(height: 16),
+          _SizeSection(
+            diamCtrl: _diamCtrl,
+            thickCtrl: _thickCtrl,
+            lenCtrl: _lenCtrl,
+            diamUnit: _diamUnit,
+            thickUnit: _thickUnit,
+            lenUnit: _lenUnit,
+            onDiamUnitChanged: (v) => setState(() => _diamUnit = v),
+            onThickUnitChanged: (v) => setState(() => _thickUnit = v),
+            onLenUnitChanged: (v) => setState(() => _lenUnit = v),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPricingSection() {
+    return _SectionCard(
+      icon: Icons.attach_money_rounded,
+      title: 'Pricing & Quantity',
+      iconColor: AppTheme.success,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _ProField(
+                  label: 'Quantity',
+                  controller: _qtyCtrl,
+                  icon: Icons.format_list_numbered,
+                  hint: '0.00',
+                  keyboard: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return 'Required';
+                    if (double.tryParse(v) == null) return 'Invalid number';
+                    return null;
+                  },
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _ProField(
+                  label: 'Price per Unit (₨)',
+                  controller: _priceCtrl,
+                  icon: Icons.paid_outlined,
+                  hint: '0.00',
+                  keyboard: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return 'Required';
+                    if (double.tryParse(v) == null) return 'Invalid number';
+                    return null;
+                  },
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _TotalBox(total: _total),
+          const SizedBox(height: 16),
+          _DatePicker(date: _date, onTap: _pickDate),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentSection() {
+    return _SectionCard(
+      icon: Icons.payment_outlined,
+      title: 'Payment & Notes',
+      iconColor: AppTheme.warning,
+      child: Column(
+        children: [
+          _PaymentMethodSelector(
+            selected: _paymentMethod,
+            onChanged: (v) => setState(() => _paymentMethod = v),
+          ),
+          const SizedBox(height: 16),
+          _ProField(
+            label: 'Notes (Optional)',
+            controller: _notesCtrl,
+            icon: Icons.notes_outlined,
+            hint: 'Additional information...',
+            maxLines: 3,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProductDropdown() {
+    return StreamBuilder<List<String>>(
+      stream: PurchaseService.productsStream(),
+      builder: (ctx, snap) {
+        final streamProducts = snap.data ?? [];
+        final merged = [
+          ...streamProducts,
+          ..._localProducts.where((p) => !streamProducts.contains(p)),
+        ]..sort();
+
+        final safeSelected =
+            (_selectedProduct != null && merged.contains(_selectedProduct))
+            ? _selectedProduct
+            : null;
+
+        return _ProductDropdown(
+          products: merged,
+          selected: safeSelected,
+          showCustomField: _showCustomField,
+          customCtrl: _customProdCtrl,
+          onSelected: (v) {
+            if (v == '__custom__') {
+              setState(() {
+                _showCustomField = true;
+                _selectedProduct = null;
+              });
+            } else {
+              setState(() {
+                _showCustomField = false;
+                _selectedProduct = v;
+              });
+            }
+          },
+          onAddCustom: () async {
+            final name = _customProdCtrl.text.trim();
+            if (name.isEmpty) return;
+            setState(() {
+              if (!_localProducts.contains(name)) _localProducts.add(name);
+              _selectedProduct = name;
+              _showCustomField = false;
+              _customProdCtrl.clear();
+            });
+            await PurchaseService.addProduct(name);
+          },
+          onCancelCustom: () => setState(() {
+            _showCustomField = false;
+            _customProdCtrl.clear();
+          }),
+        );
+      },
+    );
+  }
+
+  Widget _buildSaveButton() {
+    return SizedBox(
+      width: double.infinity,
+      height: 56,
+      child: ElevatedButton(
+        onPressed: _saving ? null : _save,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppTheme.accent,
+          disabledBackgroundColor: AppTheme.accent.withOpacity(0.4),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        child: _saving
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2.5,
+                ),
+              )
+            : const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.save_alt_rounded, size: 20),
+                  SizedBox(width: 8),
+                  Text('Save Purchase', style: TextStyle(fontSize: 16)),
+                ],
+              ),
+      ),
+    );
+  }
 }
 
 // ════════════════════════════════════════════════════════════
-// SIZE SECTION — FIX: all 3 rows always visible
-// Diameter / Thickness / Length each have their own
-// unit dropdown + value text field, independent of each other
+// SIZE SECTION - All 3 rows always visible
 // ════════════════════════════════════════════════════════════
+
 class _SizeSection extends StatelessWidget {
   final TextEditingController diamCtrl, thickCtrl, lenCtrl;
   final String? diamUnit, thickUnit, lenUnit;
@@ -2026,7 +2067,7 @@ class _SizeSection extends StatelessWidget {
             selectedUnit: diamUnit,
             units: const ['mm', 'inch'],
             onUnitChanged: onDiamUnitChanged,
-            accentColor: const Color(0xFF8B5CF6), // purple
+            accentColor: const Color(0xFF8B5CF6),
           ),
           const SizedBox(height: 12),
 
@@ -2038,7 +2079,7 @@ class _SizeSection extends StatelessWidget {
             selectedUnit: thickUnit,
             units: const ['suter', 'mm'],
             onUnitChanged: onThickUnitChanged,
-            accentColor: const Color(0xFF0EA5E9), // blue
+            accentColor: const Color(0xFF0EA5E9),
           ),
           const SizedBox(height: 12),
 
@@ -2050,7 +2091,7 @@ class _SizeSection extends StatelessWidget {
             selectedUnit: lenUnit,
             units: const ['inch', 'foot'],
             onUnitChanged: onLenUnitChanged,
-            accentColor: const Color(0xFF10B981), // green
+            accentColor: const Color(0xFF10B981),
           ),
         ],
       ),
@@ -2058,7 +2099,8 @@ class _SizeSection extends StatelessWidget {
   }
 }
 
-// ── Single size row (label + unit dropdown + value field) ────
+// ── Single Size Row ──────────────────────────────────────────
+
 class _SizeRow extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -2134,21 +2176,19 @@ class _SizeRow extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   color: accentColor,
                 ),
-                items: units
-                    .map(
-                      (u) => DropdownMenuItem(
-                        value: u,
-                        child: Text(
-                          u,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: accentColor,
-                          ),
-                        ),
+                items: units.map((u) {
+                  return DropdownMenuItem(
+                    value: u,
+                    child: Text(
+                      u,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: accentColor,
                       ),
-                    )
-                    .toList(),
+                    ),
+                  );
+                }).toList(),
                 onChanged: onUnitChanged,
               ),
             ),
@@ -2208,9 +2248,12 @@ class _SizeRow extends StatelessWidget {
 // REUSABLE SUB-WIDGETS
 // ════════════════════════════════════════════════════════════
 
+// ── Step Indicator ───────────────────────────────────────────
+
 class _StepIndicator extends StatelessWidget {
   final int current, total;
   final List<String> labels;
+
   const _StepIndicator({
     required this.current,
     required this.total,
@@ -2299,11 +2342,14 @@ class _StepIndicator extends StatelessWidget {
   }
 }
 
+// ── Section Card ─────────────────────────────────────────────
+
 class _SectionCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final Color iconColor;
   final Widget child;
+
   const _SectionCard({
     required this.icon,
     required this.title,
@@ -2361,6 +2407,8 @@ class _SectionCard extends StatelessWidget {
   }
 }
 
+// ── Form Field ───────────────────────────────────────────────
+
 class _ProField extends StatelessWidget {
   final String label, hint;
   final TextEditingController controller;
@@ -2413,8 +2461,11 @@ class _ProField extends StatelessWidget {
   }
 }
 
+// ── Total Box ────────────────────────────────────────────────
+
 class _TotalBox extends StatelessWidget {
   final double total;
+
   const _TotalBox({required this.total});
 
   @override
@@ -2477,9 +2528,12 @@ class _TotalBox extends StatelessWidget {
   }
 }
 
+// ── Date Picker ──────────────────────────────────────────────
+
 class _DatePicker extends StatelessWidget {
   final DateTime date;
   final VoidCallback onTap;
+
   const _DatePicker({required this.date, required this.onTap});
 
   @override
@@ -2532,9 +2586,12 @@ class _DatePicker extends StatelessWidget {
   }
 }
 
+// ── Payment Method Selector ──────────────────────────────────
+
 class _PaymentMethodSelector extends StatelessWidget {
   final String selected;
   final void Function(String) onChanged;
+
   const _PaymentMethodSelector({
     required this.selected,
     required this.onChanged,
@@ -2599,6 +2656,8 @@ class _PaymentMethodSelector extends StatelessWidget {
   }
 }
 
+// ── Product Dropdown ─────────────────────────────────────────
+
 class _ProductDropdown extends StatelessWidget {
   final List<String> products;
   final String? selected;
@@ -2641,7 +2700,6 @@ class _ProductDropdown extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
-              // Safety: value must exist in items list or be null
               value: showCustomField
                   ? null
                   : (selected != null && products.contains(selected))
@@ -2761,6 +2819,9 @@ class _ProductDropdown extends StatelessWidget {
                     Expanded(
                       child: ElevatedButton(
                         onPressed: onAddCustom,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.accent,
+                        ),
                         child: const Text('Add'),
                       ),
                     ),

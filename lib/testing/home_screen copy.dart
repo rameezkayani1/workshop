@@ -33,7 +33,12 @@ import 'package:get/get.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:tew/home/homescreen.dart';
+import 'package:tew/testing/NPl.dart';
+import 'package:tew/testing/khata_Screen.dart';
 import 'package:tew/testing/purchase_screen%20copy.dart';
+import 'package:tew/testing/report.dart';
+import 'package:tew/testing/sale_screen.dart' hide ReportsAnalyticsScreen;
 
 import '../main.dart'; // AppTheme
 // import 'purchase_screen.dart';   // PurchaseScreen
@@ -206,6 +211,7 @@ class HomeScreen extends StatelessWidget {
                 ),
               ],
             ),
+            const SliverToBoxAdapter(child: _QuickActions()),
 
             // ── Stats grid ───────────────────────────────────
             SliverToBoxAdapter(
@@ -217,7 +223,6 @@ class HomeScreen extends StatelessWidget {
             ),
 
             // ── Quick actions ────────────────────────────────
-            const SliverToBoxAdapter(child: _QuickActions()),
 
             // ── Weekly chart ─────────────────────────────────
             SliverToBoxAdapter(
@@ -369,14 +374,14 @@ class _StatsGrid extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const _SecTitle("Today's Overview"),
-          const SizedBox(height: 12),
+          const SizedBox(height: 18),
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
-            childAspectRatio: 1.55,
+            childAspectRatio: 1.25,
             children: items.map((s) => _StatCard(item: s)).toList(),
           ),
         ],
@@ -628,17 +633,33 @@ class _QuickActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = [
-      _AI(Icons.add_shopping_cart_rounded, 'Add Sale', AppTheme.success, () {}),
+      _AI(
+        Icons.add_shopping_cart_rounded,
+        'Add Sale',
+        AppTheme.success,
+        () => Get.to(
+          () => const SaleScreen(),
+          transition: Transition.rightToLeft,
+        ),
+      ),
       _AI(
         Icons.shopping_bag_outlined,
         'Purchase',
         AppTheme.purple,
         () => Get.to(
+          () => const SimplePurchaseScreen(),
+          transition: Transition.rightToLeft,
+        ),
+      ),
+      _AI(
+        Icons.receipt_long_outlined,
+        'NPL & SCT',
+        AppTheme.danger,
+        () => Get.to(
           () => const PurchaseScreen(),
           transition: Transition.rightToLeft,
         ),
       ),
-      _AI(Icons.receipt_long_outlined, 'NPL & SCT', AppTheme.danger, () {}),
       _AI(
         Icons.inventory_outlined,
         'View Stock',
@@ -648,8 +669,24 @@ class _QuickActions extends StatelessWidget {
           transition: Transition.rightToLeft,
         ),
       ),
-      _AI(Icons.people_outline, 'Customers', AppTheme.warning, () {}),
-      _AI(Icons.bar_chart_rounded, 'Reports', AppTheme.primary, () {}),
+      _AI(
+        Icons.people_outline,
+        'Customers',
+        AppTheme.warning,
+        () => Get.to(
+          () => const KhataScreen(),
+          transition: Transition.rightToLeft,
+        ),
+      ),
+      _AI(
+        Icons.bar_chart_rounded,
+        'Reports',
+        AppTheme.primary,
+        () => Get.to(
+          () => const ReportsAnalyticsScreen(),
+          transition: Transition.rightToLeft,
+        ),
+      ),
     ];
 
     return Padding(
