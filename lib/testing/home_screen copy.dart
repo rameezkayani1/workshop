@@ -39,6 +39,7 @@ import 'package:tew/testing/khata_Screen.dart';
 import 'package:tew/testing/purchase_screen%20copy.dart';
 import 'package:tew/testing/report.dart';
 import 'package:tew/testing/sale_screen.dart' hide ReportsAnalyticsScreen;
+import 'package:tew/testing/test.dart';
 
 import '../main.dart'; // AppTheme
 // import 'purchase_screen.dart';   // PurchaseScreen
@@ -673,10 +674,7 @@ class _QuickActions extends StatelessWidget {
         Icons.people_outline,
         'Customers',
         AppTheme.warning,
-        () => Get.to(
-          () => const KhataScreen(),
-          transition: Transition.rightToLeft,
-        ),
+        () => Get.to(() => KhataScreen(), transition: Transition.rightToLeft),
       ),
       _AI(
         Icons.bar_chart_rounded,
